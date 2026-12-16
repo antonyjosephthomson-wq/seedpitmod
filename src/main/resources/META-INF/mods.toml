@@ -1,0 +1,25 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="smartseed"
+version="1.0.0"
+displayName="Smart Seed Mod"
+description='''
+Adds Seed, Kevin, Seed Villagers, Seed People, Omni Blocks, Nokia Blocks, and False Bedrock.
+'''
+
+[[dependencies.smartseed]]
+    modId="forge"
+    mandatory=true
+    versionRange="[47,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.smartseed]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1,1.21)"
+    ordering="NONE"
+    side="BOTH"
