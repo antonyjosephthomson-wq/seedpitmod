@@ -22,9 +22,11 @@ jobs:
           base = f"{res}/assets/smartseed"
           adv_dir = f"{res}/data/smartseed/advancements"
 
-          for sub in ["textures/block", "textures/item", "textures/models/armor", "blockstates", "models/block", "models/item", "lang"]:
+          for sub in ["textures/block", "textures/item", "textures/entity", "textures/models/armor", "blockstates", "models/block", "models/item", "lang"]:
               os.makedirs(f"{base}/{sub}", exist_ok=True)
           os.makedirs(adv_dir, exist_ok=True)
+          os.makedirs(f"{res}/data/smartseed/dimension", exist_ok=True)
+          os.makedirs(f"{res}/data/smartseed/dimension_type", exist_ok=True)
 
           with open(f"{res}/pack.mcmeta", "w") as f:
               json.dump({"pack": {"description": "Smart Seed Mod Resources", "pack_format": 15}}, f, indent=2)
@@ -32,7 +34,9 @@ jobs:
           lang = {
               "block.smartseed.omni_block": "Omni Block",
               "block.smartseed.nokia_block": "Nokia Block",
-              "block.smartseed.false_bedrock": "False Bedrock"
+              "block.smartseed.false_bedrock": "False Bedrock",
+              "block.smartseed.kevinette_portal_block": "Kevinette Portal Block",
+              "entity.smartseed.kevinette": "Kevinette"
           }
 
           def write_png(path, w, h, rows):
@@ -57,7 +61,7 @@ jobs:
               with open(f"{base}/models/item/{name}.json", "w") as f:
                   json.dump({"parent": parent, "textures": {"layer0": f"smartseed:item/{name}"}}, f)
 
-          # Blocks
+          # 1. Blocks
           omni_rows = []
           sparkles = [(6,3,0),(11,13,8),(4,10,4),(12,4,12),(8,7,2),(3,13,10),(13,9,6),(5,5,14)]
           for f in range(16):
@@ -107,7 +111,7 @@ jobs:
           write_png(f"{base}/textures/block/false_bedrock.png", 16, 16, fbed_rows)
           register_cube("false_bedrock")
 
-          # Tools, Spears, and Armor Palettes
+          # 2. Tools, Spears, and Armor
           materials = {
               "omni": ("Omni", (255, 80, 220), (80, 240, 255), True),
               "nokia": ("Nokia", (35, 55, 105), (170, 185, 205), False),
@@ -135,20 +139,17 @@ jobs:
               for part, pts in shapes.items():
                   grid = [[[0,0,0,0] for _ in range(16)] for _ in range(16)]
                   for x, y, kind in pts:
-                      if kind == "H":
-                          col = stick
+                      if kind == "H": col = stick
                       elif rainbow:
                           r, g, b = [int(c*255) for c in colorsys.hsv_to_rgb(((x+y)/20.0)%1.0, 0.85, 1.0)]
                           col = (r, g, b)
-                      else:
-                          col = c1 if kind == "P" else c2
+                      else: col = c1 if kind == "P" else c2
                       grid[y][x] = [col[0], col[1], col[2], 255]
                   rows = [[ch for x in range(16) for ch in grid[y][x]] for y in range(16)]
                   item_id = f"{mat}_{part}"
                   write_png(f"{base}/textures/item/{item_id}.png", 16, 16, rows)
                   register_item(item_id, f"{label} {part.capitalize()}", handheld=(part in ("pickaxe","sword","axe","shovel","spear")))
 
-              # 3D worn armor layer sheets (64x32)
               for layer in (1, 2):
                   layer_rows = []
                   for y in range(32):
@@ -163,10 +164,99 @@ jobs:
                       layer_rows.append(row)
                   write_png(f"{base}/textures/models/armor/{mat}_layer_{layer}.png", 64, 32, layer_rows)
 
+          # 3. Spawn Eggs (Seed, Kevin, Seed Villager, Seed Person, Kevinette)
+          eggs = {
+              "seed_spawn_egg": ("Seed Spawn Egg", (125, 195, 75), (65, 120, 35)),
+              "kevin_spawn_egg": ("Kevin Spawn Egg", (235, 190, 55), (45, 95, 200)),
+              "seed_villager_spawn_egg": ("Seed Villager Spawn Egg", (145, 100, 65), (90, 185, 90)),
+              "seed_person_spawn_egg": ("Seed Person Spawn Egg", (95, 165, 235), (240, 110, 140)),
+              "kevinette_spawn_egg": ("Kevinette Spawn Egg", (107, 29, 63), (255, 145, 200)),
+          }
+          spots = {(6,5),(7,5),(6,6),(10,7),(10,8),(5,9),(6,9),(9,11),(10,11),(7,12)}
+          for egg_id, (egg_title, shell, spot) in eggs.items():
+              egg_rows = []
+              for y in range(16):
+                  row = []
+                  for x in range(16):
+                      dx = (x - 7.5) / (4.2 if y < 8 else 5.2)
+                      dy = (y - 8.5) / 6.2
+                      d = dx*dx + dy*dy
+                      if d <= 1.0:
+                          edge = d > 0.72
+                          base_c = spot if (x, y) in spots else shell
+                          shade = 0.75 if edge else 1.0
+                          row.extend([int(base_c[0]*shade), int(base_c[1]*shade), int(base_c[2]*shade), 255])
+                      else:
+                          row.extend([0, 0, 0, 0])
+                  egg_rows.append(row)
+              write_png(f"{base}/textures/item/{egg_id}.png", 16, 16, egg_rows)
+              register_item(egg_id, egg_title, handheld=False)
+
+          # 4. Kevinette Mob Texture, Portal Block, Igniter, and Dimension
+          kev_rows = []
+          for y in range(32):
+              row = []
+              for x in range(64):
+                  if (x in (0, 31) or y in (0, 31)) and x < 32:
+                      row.extend([255, 145, 200, 255])
+                  elif 2 <= x <= 8 and 2 <= y <= 8:
+                      row.extend([255, 210, 45, 255] if 4 <= x <= 6 and 4 <= y <= 6 else [255, 165, 215, 255])
+                  elif (x in (11, 20) and y in (13, 14)):
+                      row.extend([245, 85, 110, 255])
+                  elif (x in (8, 9, 22, 23) and y in (17, 18)):
+                      row.extend([235, 105, 155, 255])
+                  else:
+                      row.extend([107, 29, 63, 255])
+              kev_rows.append(row)
+          write_png(f"{base}/textures/entity/kevinette.png", 64, 32, kev_rows)
+
+          kp_rows = []
+          for y in range(16):
+              row = []
+              for x in range(16):
+                  if x in (0, 15) or y in (0, 15): row.extend([255, 145, 200, 255])
+                  elif (x + y) % 3 == 0: row.extend([235, 105, 175, 255])
+                  else: row.extend([125, 35, 78, 255])
+              kp_rows.append(row)
+          write_png(f"{base}/textures/block/kevinette_portal_block.png", 16, 16, kp_rows)
+          register_cube("kevinette_portal_block")
+
+          ki_rows = []
+          for y in range(16):
+              row = []
+              for x in range(16):
+                  dist = (x - 7.5)**2 + (y - 7.5)**2
+                  if dist <= 4: row.extend([255, 215, 50, 255])
+                  elif dist <= 28 and ((x - 7)*(y - 7) != 0 or abs(x - 7) + abs(y - 7) <= 4): row.extend([255, 150, 205, 255])
+                  else: row.extend([0, 0, 0, 0])
+              ki_rows.append(row)
+          write_png(f"{base}/textures/item/kevinette_igniter.png", 16, 16, ki_rows)
+          register_item("kevinette_igniter", "Kevinette Dimension Igniter", handheld=False)
+
+          with open(f"{res}/data/smartseed/dimension_type/kevinette_dimension.json", "w") as f:
+              json.dump({
+                  "ultrawarm": False, "natural": True, "piglin_safe": False,
+                  "respawn_anchor_works": True, "bed_works": True, "has_raids": False,
+                  "has_skylight": True, "has_ceiling": False, "coordinate_scale": 1.0,
+                  "ambient_light": 0.25, "logical_height": 256, "effects": "minecraft:overworld",
+                  "infiniburn": "#minecraft:infiniburn_overworld", "min_y": -64, "height": 384,
+                  "monster_spawn_light_level": 0, "monster_spawn_block_light_limit": 0
+              }, f, indent=2)
+
+          with open(f"{res}/data/smartseed/dimension/kevinette_dimension.json", "w") as f:
+              json.dump({
+                  "type": "smartseed:kevinette_dimension",
+                  "generator": {
+                      "type": "minecraft:noise",
+                      "settings": "minecraft:overworld",
+                      "biome_source": {"type": "minecraft:fixed", "biome": "minecraft:cherry_grove"}
+                  }
+              }, f, indent=2)
+
           with open(f"{base}/lang/en_us.json", "w") as f:
               json.dump(lang, f, indent=2)
 
-          # Advancements
+          # 5. Advancements
           advancements = {
               "root": {
                   "display": {
@@ -203,6 +293,18 @@ jobs:
                       "announce_to_chat": True
                   },
                   "criteria": {"has_omni": {"trigger": "minecraft:inventory_changed", "conditions": {"items": [{"items": ["smartseed:omni_block"]}]}}}
+              },
+              "visit_kevinette": {
+                  "parent": "smartseed:root",
+                  "display": {
+                      "icon": {"item": "smartseed:kevinette_igniter"},
+                      "title": "Kevinette Dimension",
+                      "description": "Travel to Kevinette'\''s pink cherry world",
+                      "frame": "goal",
+                      "show_toast": True,
+                      "announce_to_chat": True
+                  },
+                  "criteria": {"in_dim": {"trigger": "minecraft:changed_dimension", "conditions": {"to": "smartseed:kevinette_dimension"}}}
               }
           }
           for name, data in advancements.items():
@@ -215,4 +317,3 @@ jobs:
         with:
           name: smartseed-mod-jar
           path: build/libs/*.jar
-
