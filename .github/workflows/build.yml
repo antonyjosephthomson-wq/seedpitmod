@@ -13,7 +13,7 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Generate All Mod Resources and Advancements
+      - name: Generate All Mod Resources
         run: |
           python3 -c '
           import os, json, zlib, struct, colorsys, random
@@ -22,21 +22,18 @@ jobs:
           base = f"{res}/assets/smartseed"
           adv_dir = f"{res}/data/smartseed/advancements"
 
-          for sub in ["textures/block", "blockstates", "models/block", "models/item", "lang"]:
+          for sub in ["textures/block", "textures/item", "textures/models/armor", "blockstates", "models/block", "models/item", "lang"]:
               os.makedirs(f"{base}/{sub}", exist_ok=True)
           os.makedirs(adv_dir, exist_ok=True)
 
-          # 1. pack.mcmeta (Fixes ResourcePackInfo warning)
           with open(f"{res}/pack.mcmeta", "w") as f:
               json.dump({"pack": {"description": "Smart Seed Mod Resources", "pack_format": 15}}, f, indent=2)
 
-          # 2. Language file (Proper in-game block names)
-          with open(f"{base}/lang/en_us.json", "w") as f:
-              json.dump({
-                  "block.smartseed.omni_block": "Omni Block",
-                  "block.smartseed.nokia_block": "Nokia Block",
-                  "block.smartseed.false_bedrock": "False Bedrock"
-              }, f, indent=2)
+          lang = {
+              "block.smartseed.omni_block": "Omni Block",
+              "block.smartseed.nokia_block": "Nokia Block",
+              "block.smartseed.false_bedrock": "False Bedrock"
+          }
 
           def write_png(path, w, h, rows):
               raw = b"".join(b"\x00" + bytes(r) for r in rows)
@@ -54,7 +51,13 @@ jobs:
               with open(f"{base}/models/item/{name}.json", "w") as f:
                   json.dump({"parent": f"smartseed:block/{name}"}, f)
 
-          # 3. Omni Block (16x256 animated diagonal rainbow + sparkles)
+          def register_item(name, title, handheld=True):
+              lang[f"item.smartseed.{name}"] = title
+              parent = "minecraft:item/handheld" if handheld else "minecraft:item/generated"
+              with open(f"{base}/models/item/{name}.json", "w") as f:
+                  json.dump({"parent": parent, "textures": {"layer0": f"smartseed:item/{name}"}}, f)
+
+          # Blocks
           omni_rows = []
           sparkles = [(6,3,0),(11,13,8),(4,10,4),(12,4,12),(8,7,2),(3,13,10),(13,9,6),(5,5,14)]
           for f in range(16):
@@ -73,33 +76,26 @@ jobs:
                       frame[sy][sx] = [int(c + (255 - c) * a) for c in frame[sy][sx][:3]] + [255]
               for y in range(16):
                   row = []
-                  for x in range(16):
-                      row.extend(frame[y][x])
+                  for x in range(16): row.extend(frame[y][x])
                   omni_rows.append(row)
           write_png(f"{base}/textures/block/omni_block.png", 16, 256, omni_rows)
           with open(f"{base}/textures/block/omni_block.png.mcmeta", "w") as f:
               json.dump({"animation": {"frametime": 2, "interpolate": True}}, f)
           register_cube("omni_block")
 
-          # 4. Nokia Block (16x16 dark navy phone body + LCD screen + keypad)
           nokia_rows = []
           for y in range(16):
               row = []
               for x in range(16):
-                  if x in (0, 15) or y in (0, 15):
-                      c = [165, 175, 190, 255]
-                  elif 3 <= x <= 12 and 2 <= y <= 7:
-                      c = [135, 175, 130, 255]
-                  elif 3 <= x <= 12 and 9 <= y <= 13 and (x + y) % 2 == 0:
-                      c = [200, 210, 225, 255]
-                  else:
-                      c = [28, 42, 78, 255]
+                  if x in (0, 15) or y in (0, 15): c = [165, 175, 190, 255]
+                  elif 3 <= x <= 12 and 2 <= y <= 7: c = [135, 175, 130, 255]
+                  elif 3 <= x <= 12 and 9 <= y <= 13 and (x + y) % 2 == 0: c = [200, 210, 225, 255]
+                  else: c = [28, 42, 78, 255]
                   row.extend(c)
               nokia_rows.append(row)
           write_png(f"{base}/textures/block/nokia_block.png", 16, 16, nokia_rows)
           register_cube("nokia_block")
 
-          # 5. False Bedrock (16x16 bedrock pattern with paper-tan tint)
           rng = random.Random(42)
           fbed_rows = []
           for y in range(16):
@@ -111,7 +107,66 @@ jobs:
           write_png(f"{base}/textures/block/false_bedrock.png", 16, 16, fbed_rows)
           register_cube("false_bedrock")
 
-          # 6. Advancements (Achievements)
+          # Tools, Spears, and Armor Palettes
+          materials = {
+              "omni": ("Omni", (255, 80, 220), (80, 240, 255), True),
+              "nokia": ("Nokia", (35, 55, 105), (170, 185, 205), False),
+              "bedrock": ("Bedrock", (65, 65, 70), (115, 115, 125), False),
+              "cactus": ("Cactus", (55, 135, 45), (120, 190, 95), False),
+              "false_bedrock": ("False Bedrock", (120, 110, 95), (175, 160, 135), False),
+              "end_crystal": ("End Crystal", (235, 95, 235), (255, 195, 255), False),
+              "tnt": ("TNT", (215, 45, 45), (245, 245, 245), False),
+          }
+
+          shapes = {
+              "pickaxe": [(x,15-x,"H") for x in range(2,11)] + [(x,y,"P") for x in range(6,14) for y in range(2,10) if abs((x-13)+(y-2))<=2 and (x>=8 or y<=7)],
+              "sword": [(x,15-x,"H") for x in range(2,6)] + [(4,10,"S"),(5,11,"S"),(6,12,"S"),(3,9,"S")] + [(x,15-x,"P") for x in range(6,15)] + [(x,14-x,"S") for x in range(6,14)],
+              "axe": [(x,15-x,"H") for x in range(2,12)] + [(x,y,"P") for x in range(8,14) for y in range(2,8) if x+y>=12 and x+y<=18],
+              "shovel": [(x,15-x,"H") for x in range(2,11)] + [(x,y,"P") for x in range(10,15) for y in range(1,6) if (x-12)**2+(y-3)**2<=5],
+              "spear": [(x,15-x,"H") for x in range(1,12)] + [(11,4,"S"),(12,3,"P"),(13,2,"P"),(14,1,"P"),(12,2,"S"),(13,3,"S")],
+              "helmet": [(x,y,"P" if y>4 else "S") for x in range(3,13) for y in range(4,12) if not (5<=x<=10 and y>=8)],
+              "chestplate": [(x,y,"P" if (x+y)%3 else "S") for x in range(2,14) for y in range(3,14) if not (x in (2,13) and y>8) and not (6<=x<=9 and y==3)],
+              "leggings": [(x,y,"P" if y<8 else "S") for x in range(4,12) for y in range(3,14) if not (7<=x<=8 and y>=7)],
+              "boots": [(x,y,"P" if y<11 else "S") for x in range(3,13) for y in range(7,14) if not (7<=x<=8)],
+          }
+
+          stick = (115, 80, 45)
+          for mat, (label, c1, c2, rainbow) in materials.items():
+              for part, pts in shapes.items():
+                  grid = [[[0,0,0,0] for _ in range(16)] for _ in range(16)]
+                  for x, y, kind in pts:
+                      if kind == "H":
+                          col = stick
+                      elif rainbow:
+                          r, g, b = [int(c*255) for c in colorsys.hsv_to_rgb(((x+y)/20.0)%1.0, 0.85, 1.0)]
+                          col = (r, g, b)
+                      else:
+                          col = c1 if kind == "P" else c2
+                      grid[y][x] = [col[0], col[1], col[2], 255]
+                  rows = [[ch for x in range(16) for ch in grid[y][x]] for y in range(16)]
+                  item_id = f"{mat}_{part}"
+                  write_png(f"{base}/textures/item/{item_id}.png", 16, 16, rows)
+                  register_item(item_id, f"{label} {part.capitalize()}", handheld=(part in ("pickaxe","sword","axe","shovel","spear")))
+
+              # 3D worn armor layer sheets (64x32)
+              for layer in (1, 2):
+                  layer_rows = []
+                  for y in range(32):
+                      row = []
+                      for x in range(64):
+                          if rainbow:
+                              r, g, b = [int(c*255) for c in colorsys.hsv_to_rgb(((x+y)/32.0)%1.0, 0.85, 1.0)]
+                              row.extend([r, g, b, 255])
+                          else:
+                              col = c1 if (x + y) % 4 != 0 else c2
+                              row.extend([col[0], col[1], col[2], 255])
+                      layer_rows.append(row)
+                  write_png(f"{base}/textures/models/armor/{mat}_layer_{layer}.png", 64, 32, layer_rows)
+
+          with open(f"{base}/lang/en_us.json", "w") as f:
+              json.dump(lang, f, indent=2)
+
+          # Advancements
           advancements = {
               "root": {
                   "display": {
@@ -135,12 +190,7 @@ jobs:
                       "show_toast": True,
                       "announce_to_chat": True
                   },
-                  "criteria": {
-                      "has_nokia": {
-                          "trigger": "minecraft:inventory_changed",
-                          "conditions": {"items": [{"items": ["smartseed:nokia_block"]}]}
-                      }
-                  }
+                  "criteria": {"has_nokia": {"trigger": "minecraft:inventory_changed", "conditions": {"items": [{"items": ["smartseed:nokia_block"]}]}}}
               },
               "get_omni": {
                   "parent": "smartseed:get_nokia",
@@ -152,12 +202,7 @@ jobs:
                       "show_toast": True,
                       "announce_to_chat": True
                   },
-                  "criteria": {
-                      "has_omni": {
-                          "trigger": "minecraft:inventory_changed",
-                          "conditions": {"items": [{"items": ["smartseed:omni_block"]}]}
-                      }
-                  }
+                  "criteria": {"has_omni": {"trigger": "minecraft:inventory_changed", "conditions": {"items": [{"items": ["smartseed:omni_block"]}]}}}
               }
           }
           for name, data in advancements.items():
