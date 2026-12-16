@@ -1,11 +1,42 @@
-      - name: Generate All Block Resources
+name: Build Mod JAR
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Generate All Mod Resources and Advancements
         run: |
           python3 -c '
-          import os, zlib, struct, colorsys, random
+          import os, json, zlib, struct, colorsys, random
 
-          base = "src/main/resources/assets/smartseed"
-          for sub in ["textures/block", "blockstates", "models/block", "models/item"]:
+          res = "src/main/resources"
+          base = f"{res}/assets/smartseed"
+          adv_dir = f"{res}/data/smartseed/advancements"
+
+          for sub in ["textures/block", "blockstates", "models/block", "models/item", "lang"]:
               os.makedirs(f"{base}/{sub}", exist_ok=True)
+          os.makedirs(adv_dir, exist_ok=True)
+
+          # 1. pack.mcmeta (Fixes ResourcePackInfo warning)
+          with open(f"{res}/pack.mcmeta", "w") as f:
+              json.dump({"pack": {"description": "Smart Seed Mod Resources", "pack_format": 15}}, f, indent=2)
+
+          # 2. Language file (Proper in-game block names)
+          with open(f"{base}/lang/en_us.json", "w") as f:
+              json.dump({
+                  "block.smartseed.omni_block": "Omni Block",
+                  "block.smartseed.nokia_block": "Nokia Block",
+                  "block.smartseed.false_bedrock": "False Bedrock"
+              }, f, indent=2)
 
           def write_png(path, w, h, rows):
               raw = b"".join(b"\x00" + bytes(r) for r in rows)
@@ -17,13 +48,13 @@
 
           def register_cube(name):
               with open(f"{base}/blockstates/{name}.json", "w") as f:
-                  f.write(f"{\"variants\": {{\"\": {{\"model\": \"smartseed:block/{name}\"}}}}}")
+                  json.dump({"variants": {"": {"model": f"smartseed:block/{name}"}}}, f)
               with open(f"{base}/models/block/{name}.json", "w") as f:
-                  f.write(f"{\"parent\": \"minecraft:block/cube_all\", \"textures\": {{\"all\": \"smartseed:block/{name}\"}}}")
+                  json.dump({"parent": "minecraft:block/cube_all", "textures": {"all": f"smartseed:block/{name}"}}, f)
               with open(f"{base}/models/item/{name}.json", "w") as f:
-                  f.write(f"{\"parent\": \"smartseed:block/{name}\"}")
+                  json.dump({"parent": f"smartseed:block/{name}"}, f)
 
-          # 1. Omni Block (16x256 animated rainbow + sparkles)
+          # 3. Omni Block (16x256 animated diagonal rainbow + sparkles)
           omni_rows = []
           sparkles = [(6,3,0),(11,13,8),(4,10,4),(12,4,12),(8,7,2),(3,13,10),(13,9,6),(5,5,14)]
           for f in range(16):
@@ -42,14 +73,15 @@
                       frame[sy][sx] = [int(c + (255 - c) * a) for c in frame[sy][sx][:3]] + [255]
               for y in range(16):
                   row = []
-                  for x in range(16): row.extend(frame[y][x])
+                  for x in range(16):
+                      row.extend(frame[y][x])
                   omni_rows.append(row)
           write_png(f"{base}/textures/block/omni_block.png", 16, 256, omni_rows)
           with open(f"{base}/textures/block/omni_block.png.mcmeta", "w") as f:
-              f.write("{\"animation\": {\"frametime\": 2, \"interpolate\": true}}")
+              json.dump({"animation": {"frametime": 2, "interpolate": True}}, f)
           register_cube("omni_block")
 
-          # 2. Nokia Block
+          # 4. Nokia Block (16x16 dark navy phone body + LCD screen + keypad)
           nokia_rows = []
           for y in range(16):
               row = []
@@ -67,7 +99,7 @@
           write_png(f"{base}/textures/block/nokia_block.png", 16, 16, nokia_rows)
           register_cube("nokia_block")
 
-          # 3. False Bedrock
+          # 5. False Bedrock (16x16 bedrock pattern with paper-tan tint)
           rng = random.Random(42)
           fbed_rows = []
           for y in range(16):
@@ -78,6 +110,59 @@
               fbed_rows.append(row)
           write_png(f"{base}/textures/block/false_bedrock.png", 16, 16, fbed_rows)
           register_cube("false_bedrock")
+
+          # 6. Advancements (Achievements)
+          advancements = {
+              "root": {
+                  "display": {
+                      "icon": {"item": "smartseed:false_bedrock"},
+                      "title": "Smart Seed",
+                      "description": "Enter the Seedpit universe",
+                      "background": "smartseed:textures/block/nokia_block.png",
+                      "frame": "task",
+                      "show_toast": True,
+                      "announce_to_chat": True
+                  },
+                  "criteria": {"tick": {"trigger": "minecraft:tick"}}
+              },
+              "get_nokia": {
+                  "parent": "smartseed:root",
+                  "display": {
+                      "icon": {"item": "smartseed:nokia_block"},
+                      "title": "Unbreakable",
+                      "description": "Obtain a Nokia Block",
+                      "frame": "goal",
+                      "show_toast": True,
+                      "announce_to_chat": True
+                  },
+                  "criteria": {
+                      "has_nokia": {
+                          "trigger": "minecraft:inventory_changed",
+                          "conditions": {"items": [{"items": ["smartseed:nokia_block"]}]}
+                      }
+                  }
+              },
+              "get_omni": {
+                  "parent": "smartseed:get_nokia",
+                  "display": {
+                      "icon": {"item": "smartseed:omni_block"},
+                      "title": "Ultimate Power",
+                      "description": "Obtain the legendary Omni Block",
+                      "frame": "challenge",
+                      "show_toast": True,
+                      "announce_to_chat": True
+                  },
+                  "criteria": {
+                      "has_omni": {
+                          "trigger": "minecraft:inventory_changed",
+                          "conditions": {"items": [{"items": ["smartseed:omni_block"]}]}
+                      }
+                  }
+              }
+          }
+          for name, data in advancements.items():
+              with open(f"{adv_dir}/{name}.json", "w") as f:
+                  json.dump(data, f, indent=2)
           '
 
       - run: gradle build
@@ -85,8 +170,4 @@
         with:
           name: smartseed-mod-jar
           path: build/libs/*.jar
-      - run: gradle build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: smartseed-mod-jar
-          path: build/libs/*.jar
+
