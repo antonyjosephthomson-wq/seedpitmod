@@ -1,17 +1,90 @@
-name: Build Mod JAR
-on: [push, workflow_dispatch]
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Generate All Block Resources
+        run: |
+          python3 -c '
+          import os, zlib, struct, colorsys, random
+
+          base = "src/main/resources/assets/smartseed"
+          for sub in ["textures/block", "blockstates", "models/block", "models/item"]:
+              os.makedirs(f"{base}/{sub}", exist_ok=True)
+
+          def write_png(path, w, h, rows):
+              raw = b"".join(b"\x00" + bytes(r) for r in rows)
+              def chunk(tag, data):
+                  return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xffffffff)
+              ihdr = struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)
+              with open(path, "wb") as f:
+                  f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+          def register_cube(name):
+              with open(f"{base}/blockstates/{name}.json", "w") as f:
+                  f.write(f"{\"variants\": {{\"\": {{\"model\": \"smartseed:block/{name}\"}}}}}")
+              with open(f"{base}/models/block/{name}.json", "w") as f:
+                  f.write(f"{\"parent\": \"minecraft:block/cube_all\", \"textures\": {{\"all\": \"smartseed:block/{name}\"}}}")
+              with open(f"{base}/models/item/{name}.json", "w") as f:
+                  f.write(f"{\"parent\": \"smartseed:block/{name}\"}")
+
+          # 1. Omni Block (16x256 animated rainbow + sparkles)
+          omni_rows = []
+          sparkles = [(6,3,0),(11,13,8),(4,10,4),(12,4,12),(8,7,2),(3,13,10),(13,9,6),(5,5,14)]
+          for f in range(16):
+              shift = f / 16.0
+              frame = [[None]*16 for _ in range(16)]
+              for y in range(16):
+                  for x in range(16):
+                      border = (x in (0, 15) or y in (0, 15))
+                      hue = (((x + y) / 30.0) - shift) % 1.0
+                      r, g, b = [int(c * 255) for c in colorsys.hsv_to_rgb(hue, 0.85 if border else 0.72, 0.62 if border else 1.0)]
+                      frame[y][x] = [r, g, b, 255]
+              for sx, sy, phase in sparkles:
+                  dist = min((f - phase) % 16, (phase - f) % 16)
+                  if dist <= 2:
+                      a = 1.0 - (dist * 0.35)
+                      frame[sy][sx] = [int(c + (255 - c) * a) for c in frame[sy][sx][:3]] + [255]
+              for y in range(16):
+                  row = []
+                  for x in range(16): row.extend(frame[y][x])
+                  omni_rows.append(row)
+          write_png(f"{base}/textures/block/omni_block.png", 16, 256, omni_rows)
+          with open(f"{base}/textures/block/omni_block.png.mcmeta", "w") as f:
+              f.write("{\"animation\": {\"frametime\": 2, \"interpolate\": true}}")
+          register_cube("omni_block")
+
+          # 2. Nokia Block
+          nokia_rows = []
+          for y in range(16):
+              row = []
+              for x in range(16):
+                  if x in (0, 15) or y in (0, 15):
+                      c = [165, 175, 190, 255]
+                  elif 3 <= x <= 12 and 2 <= y <= 7:
+                      c = [135, 175, 130, 255]
+                  elif 3 <= x <= 12 and 9 <= y <= 13 and (x + y) % 2 == 0:
+                      c = [200, 210, 225, 255]
+                  else:
+                      c = [28, 42, 78, 255]
+                  row.extend(c)
+              nokia_rows.append(row)
+          write_png(f"{base}/textures/block/nokia_block.png", 16, 16, nokia_rows)
+          register_cube("nokia_block")
+
+          # 3. False Bedrock
+          rng = random.Random(42)
+          fbed_rows = []
+          for y in range(16):
+              row = []
+              for x in range(16):
+                  shade = rng.choice([45, 75, 110, 145])
+                  row.extend([shade + 12, shade + 8, shade, 255])
+              fbed_rows.append(row)
+          write_png(f"{base}/textures/block/false_bedrock.png", 16, 16, fbed_rows)
+          register_cube("false_bedrock")
+          '
+
+      - run: gradle build
+      - uses: actions/upload-artifact@v4
         with:
-          java-version: '17'
-          distribution: 'temurin'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.8'
+          name: smartseed-mod-jar
+          path: build/libs/*.jar
       - run: gradle build
       - uses: actions/upload-artifact@v4
         with:
